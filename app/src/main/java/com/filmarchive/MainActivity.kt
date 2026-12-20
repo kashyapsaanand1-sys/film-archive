@@ -54,54 +54,175 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        sv = SurfaceView(this); sv.holder.addCallback(this)
-        root.addView(sv, FrameLayout.LayoutParams(1, 1, Gravity.CENTER))
-        root.addOnLayoutChangeListener { _, l, t, r, bt, _, _, _, _ ->
-            val w = r - l; val h = bt - t
-            if (w > 0 && h > 0) {
-                var pw = w; var ph = pw * 9 / 16
-                if (ph > h) { ph = h; pw = ph * 16 / 9 }
-                val lp = sv.layoutParams as FrameLayout.LayoutParams
-                if (lp.width != pw || lp.height != ph) { lp.width = pw; lp.height = ph; sv.layoutParams = lp }
+        root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(7, 8, 10)) }
+
+        // Preview occupies the canvas; the camera control deck stays above it.
+        sv = SurfaceView(this)
+        sv.holder.addCallback(this)
+        root.addView(sv, FrameLayout.LayoutParams(-1, -1))
+
+        // Compact live-status header.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(10))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(220, 5, 6, 8), Color.argb(0, 5, 6, 8))
+            )
+        }
+        val brand = TextView(this).apply {
+            text = "THE FILM ARCHIVE   /   DIGITAL CINEMA"
+            setTextColor(Color.rgb(226, 211, 181))
+            textSize = 12f
+            letterSpacing = 0.14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        val hint = TextView(this).apply {
+            text = "GATE shapes the frame  ·  STOCK shapes the image  ·  LENS selects phone hardware"
+            setTextColor(Color.rgb(190, 190, 184))
+            textSize = 10f
+        }
+        header.addView(brand)
+        header.addView(hint)
+        root.addView(header, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+
+        hud = TextView(this).apply {
+            setTextColor(Color.rgb(238, 230, 211))
+            textSize = 10f
+            typeface = Typeface.MONOSPACE
+            setShadowLayer(5f, 0f, 1f, Color.BLACK)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(150, 8, 9, 11))
+                cornerRadius = dp(8).toFloat()
+                setStroke(dp(1), Color.argb(70, 220, 210, 190))
             }
         }
-        hud = TextView(this).apply {
-            setTextColor(Color.rgb(235, 225, 205)); textSize = 11f; typeface = Typeface.MONOSPACE
-            setShadowLayer(4f, 0f, 0f, Color.BLACK); setPadding(dp(14), dp(10), dp(14), 0)
-        }
-        root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+        root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            leftMargin = dp(14)
+            topMargin = dp(58)
+        })
 
-        recBtn = RecButton(this).apply { setOnClickListener { toggleRecord() } }
-        root.addView(recBtn, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(18) })
-
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
-        val sc = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false; setBackgroundColor(Color.argb(170, 0, 0, 0)); addView(bar)
+        // Three labelled control lanes: creative choices first, camera controls second, engineering controls last.
+        val deck = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(9), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(238, 13, 14, 16))
+                cornerRadii = floatArrayOf(dp(14).toFloat(), dp(14).toFloat(), dp(14).toFloat(), dp(14).toFloat(),
+                    0f, 0f, 0f, 0f)
+                setStroke(dp(1), Color.rgb(54, 52, 46))
+            }
         }
-        root.addView(sc, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { rightMargin = dp(110) })
-        fun chip(key: String, act: () -> Unit) {
+        fun lane(label: String): LinearLayout {
+            val wrap = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val tag = TextView(this).apply {
+                text = label
+                setTextColor(Color.rgb(171, 157, 126))
+                textSize = 9f
+                letterSpacing = 0.12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, dp(10), 0)
+                minWidth = dp(76)
+            }
+            val rail = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val scroll = HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                addView(rail)
+            }
+            wrap.addView(tag)
+            wrap.addView(scroll, LinearLayout.LayoutParams(0, -2, 1f))
+            deck.addView(wrap, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(3)
+                bottomMargin = dp(3)
+            })
+            return rail
+        }
+        val creativeRail = lane("LOOK")
+        val captureRail = lane("CAPTURE")
+        val manualRail = lane("MANUAL")
+
+        fun chip(key: String, rail: LinearLayout, act: () -> Unit) {
             val t = TextView(this).apply {
-                setTextColor(Color.rgb(235, 225, 205)); textSize = 10f; gravity = Gravity.CENTER; typeface = Typeface.MONOSPACE
-                setPadding(dp(10), dp(5), dp(10), dp(5))
-                background = GradientDrawable().apply { setStroke(dp(1), Color.rgb(90, 85, 75)); cornerRadius = dp(3).toFloat() }
-                setOnClickListener { if (recorder == null || key in LIVE_OK) act() else toast("Stop recording to change this") }
+                setTextColor(Color.rgb(239, 233, 218))
+                textSize = 10f
+                gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setPadding(dp(13), dp(8), dp(13), dp(8))
+                minWidth = dp(78)
+                minHeight = dp(48)
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(28, 29, 31))
+                    setStroke(dp(1), Color.rgb(76, 72, 62))
+                    cornerRadius = dp(7).toFloat()
+                }
+                isFocusable = true
+                isClickable = true
+                setOnClickListener {
+                    if (recorder == null || key in LIVE_OK) act()
+                    else toast("Stop recording before changing this setting")
+                }
             }
             chips[key] = t
-            bar.addView(t, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(3), 0, dp(3), 0) })
+            rail.addView(t, LinearLayout.LayoutParams(-2, -2).apply {
+                setMargins(0, 0, dp(6), 0)
+            })
         }
-        chip("CAMERA") { pick("Camera format", Formats.all.map { "${it.name}  ·  ${it.aspect}:1\n${it.gauge}\n${it.blurb}" }, fmtIdx) { fmtIdx = it; applyLook() } }
-        chip("FILM") { pick("Film stock", Stocks.all.map { "${it.name}\n${it.blurb}" }, stockIdx) { stockIdx = it; applyLook() } }
-        chip("LENS") { pick("Hardware lens", lenses.map { it.label }, lensIdx) { lensIdx = it; startPipeline() } }
-        chip("RES") { pickRes() }
-        chip("FPS") { pickFps() }
-        chip("SHUTTER") { pickShutter() }
-        chip("ISO") { pickIso() }
-        chip("WB") { pick("White balance", CameraController.WB_NAMES, wb) { wb = it; pushCam() } }
-        chip("FOCUS") { pickFocus() }
-        chip("FX") { fxDialog() }
-        chip("CODEC") { hevc = !hevc; refreshChips() }
-        chip("AUTO") { shutter = 0f; iso = 0; wb = 0; focusManual = false; pushCam(); refreshChips() }
+
+        chip("CAMERA", creativeRail) {
+            pick("Film gate / frame format", Formats.all.map {
+                "${it.name}  ·  ${it.aspect}:1\n${it.gauge}\n${it.blurb}"
+            }, fmtIdx) { fmtIdx = it; applyLook() }
+        }
+        chip("FILM", creativeRail) {
+            pick("Film stock emulation", Stocks.all.map { "${it.name}\n${it.blurb}" }, stockIdx) {
+                stockIdx = it; applyLook()
+            }
+        }
+        chip("FX", creativeRail) { fxDialog() }
+
+        chip("LENS", captureRail) {
+            pick("Phone camera lens", lenses.map { it.label }, lensIdx) {
+                lensIdx = it
+                startPipeline()
+            }
+        }
+        chip("RES", captureRail) { pickRes() }
+        chip("FPS", captureRail) { pickFps() }
+        chip("CODEC", captureRail) { hevc = !hevc; refreshChips() }
+
+        chip("SHUTTER", manualRail) { pickShutter() }
+        chip("ISO", manualRail) { pickIso() }
+        chip("WB", manualRail) {
+            pick("White balance", CameraController.WB_NAMES, wb) { wb = it; pushCam(); refreshChips() }
+        }
+        chip("FOCUS", manualRail) { pickFocus() }
+        chip("AUTO", manualRail) {
+            shutter = 0f; iso = 0; wb = 0; focusManual = false
+            pushCam(); refreshChips()
+        }
+
+        root.addView(deck, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            leftMargin = dp(8); rightMargin = dp(104); bottomMargin = dp(8)
+        })
+
+        recBtn = RecButton(this).apply {
+            contentDescription = "Start or stop recording"
+            setOnClickListener { toggleRecord() }
+        }
+        root.addView(recBtn, FrameLayout.LayoutParams(dp(82), dp(82), Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = dp(13)
+            bottomMargin = dp(34)
+        })
+
         setContentView(root)
 
         cam = CameraController(this)
