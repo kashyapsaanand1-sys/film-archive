@@ -493,6 +493,15 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             FRAME-RATE REALITY
             $fpsText
 
+            SENSOR & OPTICS
+            Pixel array: $sensorSize
+            Active array: $activeArray
+            Physical sensor size: $physical
+            Focal length(s): $focal
+            Aperture(s): $apertures
+            Rolling shutter skew: $rolling
+            Camera2 hardware level: $hardware
+
             MANUAL CONTROLS
             Manual sensor: ${if (l.manualSensor) "Yes" else "No"}
             ISO range: $isoText
@@ -575,8 +584,8 @@ class GateOverlay(c: android.content.Context) : View(c) {
         val screenAspect = w / h
         val rw: Float
         val rh: Float
-        if (screenAspect > aspect) { rh = h * 0.88f; rw = rh * aspect }
-        else { rw = w * 0.88f; rh = rw / aspect }
+        if (screenAspect > aspect) { rh = h; rw = rh * aspect }
+        else { rw = w; rh = rw / aspect }
         val left = (w - rw) / 2f
         val top = (h - rh) / 2f
         canvas.drawRect(left, top, left + rw, top + rh, p)
