@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -17,6 +18,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var cam: CameraController
     private var renderer: GlRenderer? = null
     private lateinit var sv: SurfaceView
+    private lateinit var gateOverlay: GateOverlay
     private lateinit var hud: TextView
     private lateinit var recBtn: RecButton
     private lateinit var root: FrameLayout
@@ -60,6 +62,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         sv = SurfaceView(this)
         sv.holder.addCallback(this)
         root.addView(sv, FrameLayout.LayoutParams(-1, -1))
+        gateOverlay = GateOverlay(this)
+        root.addView(gateOverlay, FrameLayout.LayoutParams(-1, -1))
 
         // Compact live-status header.
         val header = LinearLayout(this).apply {
@@ -199,6 +203,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         chip("FPS", captureRail) { pickFps() }
         chip("CODEC", captureRail) { hevc = !hevc; refreshChips() }
         chip("INFO", captureRail) { cameraInfoDialog() }
+        chip("ORIENT", captureRail) { toggleCaptureOrientation() }
 
         chip("SHUTTER", manualRail) { pickShutter() }
         chip("ISO", manualRail) { pickIso() }
@@ -303,7 +308,12 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         r.look = Look.of(Formats.all[fmtIdx], Stocks.all[stockIdx], ov)
         val lens = lenses.getOrNull(lensIdx)
         val deg = when (windowManager.defaultDisplay.rotation) { Surface.ROTATION_90 -> 90; Surface.ROTATION_180 -> 180; Surface.ROTATION_270 -> 270; else -> 0 }
-        r.flip = lens != null && (lens.orientation - deg + 360) % 360 == 180
+        val rotation = if (lens != null) (lens.orientation - deg + 360) % 360 else 0
+        r.rotationDegrees = rotation
+        r.flip = false
+        val portraitFrame = rotation == 90 || rotation == 270
+        gateOverlay.aspect = if (portraitFrame) 1f / Formats.all[fmtIdx].aspect else Formats.all[fmtIdx].aspect
+        gateOverlay.invalidate()
         refreshChips()
     }
 
@@ -313,14 +323,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun startRecording() {
         val r = renderer ?: return; val size = curSize ?: return; val plan = curPlan ?: return
         val fps = Math.round(plan.fps)
-        val mime = Codecs.pick(size.width, size.height, fps, hevc) ?: run { toast("No encoder for this mode"); return }
-        val big = size.height >= 2160
+        val rotation = renderer?.rotationDegrees ?: 0
+        val outW = if (rotation == 90 || rotation == 270) size.height else size.width
+        val outH = if (rotation == 90 || rotation == 270) size.width else size.height
+        val mime = Codecs.pick(outW, outH, fps, hevc) ?: run { toast("No encoder for this mode"); return }
+        val big = maxOf(outW, outH) >= 2160
         val br = if (mime == Codecs.HEVC) (if (big) 60_000_000 else 24_000_000) else (if (big) 80_000_000 else 32_000_000)
         try {
-            val rec = Recorder(this, size.width, size.height, fps, mime, br, audioOk)
+            val rec = Recorder(this, outW, outH, fps, mime, br, audioOk)
             val clock = FrameClock(plan.mode, plan.fps, plan.src.upper.toFloat(), System.nanoTime())
             rec.start()
-            r.startRecording(rec, clock, size.width, size.height)
+            r.startRecording(rec, clock, outW, outH)
             recorder = rec
             recBtn.recording = true; recBtn.invalidate()
             if (!rec.hasAudio) toast("Recording without audio")
@@ -379,7 +392,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         set("SHUTTER", if (shutter > 0f) "${shutter}°" else "AUTO")
         set("ISO", if (iso > 0) "$iso" else "AUTO"); set("WB", CameraController.WB_NAMES[wb])
         set("FOCUS", if (focusManual) "MANUAL" else "AUTO"); set("FX", "ADJUST")
-        set("CODEC", if (hevc) "HEVC" else "AVC"); set("AUTO", "RESET")
+        set("CODEC", if (hevc) "HEVC" else "AVC"); set("AUTO", "RESET"); set("ORIENT", if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) "PORTRAIT" else "AUTO")
     }
 
     // ---- dialogs
@@ -438,6 +451,13 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
 
+    private fun toggleCaptureOrientation() {
+        if (recorder != null) { toast("Stop recording before changing orientation"); return }
+        requestedOrientation = if (requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        ui.postDelayed({ applyLook(); refreshChips() }, 250)
+    }
+
     private fun cameraInfoDialog() {
         val l = lenses.getOrNull(lensIdx) ?: run { toast("No camera capability data"); return }
         val sizeText = cam.sizeOptions(l).joinToString("\\n") { "${it.width} × ${it.height}" }.ifBlank { "No supported 4K/1080p encoder stream found" }
@@ -449,6 +469,20 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val exposure = l.expRange?.let { "${it.lower / 1_000_000.0}–${it.upper / 1_000_000.0} ms" } ?: "Unavailable"
         val isoText = l.isoRange?.let { "${it.lower}–${it.upper}" } ?: "Unavailable"
         val focusText = if (l.minFocus > 0f) "Manual focus supported (minimum focus distance ${String.format(Locale.US, "%.2f", l.minFocus)} diopters)" else "Manual focus unavailable"
+        val c = l.chars
+        val sensorSize = c.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.let { "${it.width} × ${it.height} pixels" } ?: "Unavailable"
+        val activeArray = c.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)?.let { "${it.width()} × ${it.height()} pixels" } ?: "Unavailable"
+        val physical = c.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.let { "${it.width} × ${it.height} mm" } ?: "Unavailable"
+        val focal = c.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.joinToString(", ") { "${it} mm" } ?: "Unavailable"
+        val apertures = c.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.joinToString(", ") ?: "Unavailable"
+        val rolling = c.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_ROLLING_SHUTTER_SKEW)?.let { "${it / 1_000_000.0} ms" } ?: "Unavailable"
+        val hardware = c.get(android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)?.let { when(it) {
+            android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
+            android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
+            android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL -> "FULL"
+            android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_3 -> "LEVEL_3"
+            else -> "EXTERNAL"
+        } } ?: "Unavailable"
         val info = """
             PHONE CAMERA
             ${l.label}  ·  Camera ID ${l.id}
@@ -523,5 +557,28 @@ class RecButton(c: android.content.Context) : View(c) {
         p.style = Paint.Style.FILL; p.color = Color.rgb(200, 30, 25)
         if (recording) cv.drawRoundRect(cx - r * .42f, cy - r * .42f, cx + r * .42f, cy + r * .42f, 8f, 8f, p)
         else cv.drawCircle(cx, cy, r * .72f, p)
+    }
+}
+
+class GateOverlay(c: android.content.Context) : View(c) {
+    var aspect: Float = 2.39f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.25f * resources.displayMetrics.density
+        color = Color.argb(220, 235, 220, 184)
+    }
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f || aspect <= 0f) return
+        val screenAspect = w / h
+        val rw: Float
+        val rh: Float
+        if (screenAspect > aspect) { rh = h * 0.88f; rw = rh * aspect }
+        else { rw = w * 0.88f; rh = rw / aspect }
+        val left = (w - rw) / 2f
+        val top = (h - rh) / 2f
+        canvas.drawRect(left, top, left + rw, top + rh, p)
     }
 }
