@@ -41,6 +41,7 @@ class GlRenderer {
 
     @Volatile var look: Look = Look.of(Formats.all[0], Stocks.all[0], Overrides())
     @Volatile var flip = false
+    @Volatile var rotationDegrees = 0
     @Volatile var realtimeSource = true
 
     init { runSync { initEgl(); initGl() } }
@@ -185,7 +186,7 @@ class GlRenderer {
         GLES20.glUniform2f(u("uTexel"), 1f / srcW, 1f / srcH)
         GLES20.glUniform2f(u("uRes"), w.toFloat(), h.toFloat())
         f1("uOutAspect", w.toFloat() / h); f1("uAspect", l.aspect)
-        f1("uFlip", if (flip) 1f else 0f)
+        f1("uFlip", if (flip) 1f else 0f); f1("uRotation", rotationDegrees.toFloat())
         f1("uSeed", (frame % 997).toFloat()); f1("uTime", ((ts / 1_000_000L) % 1_000_000L) / 1000f)
         GLES20.glUniform2f(u("uWeave"), wx * l.weave * 0.0015f, wy * l.weave * 0.0015f)
         f1("uFlick", 1f + fl * l.flicker * 0.5f)
