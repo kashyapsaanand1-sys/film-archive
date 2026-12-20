@@ -185,7 +185,10 @@ class GlRenderer {
         GLES20.glUniformMatrix4fv(u("uTexMat"), 1, false, texMat, 0)
         GLES20.glUniform2f(u("uTexel"), 1f / srcW, 1f / srcH)
         GLES20.glUniform2f(u("uRes"), w.toFloat(), h.toFloat())
-        f1("uOutAspect", w.toFloat() / h); f1("uAspect", if (rotationDegrees == 90 || rotationDegrees == 270) 1f / l.aspect else l.aspect)
+        f1("uOutAspect", w.toFloat() / h)
+        f1("uAspect", if (rotationDegrees == 90 || rotationDegrees == 270) 1f / l.aspect else l.aspect)
+        val sourceAspect = if (rotationDegrees == 90 || rotationDegrees == 270) srcH.toFloat() / srcW else srcW.toFloat() / srcH
+        f1("uSourceAspect", sourceAspect)
         f1("uFlip", if (flip) 1f else 0f); f1("uRotation", rotationDegrees.toFloat())
         f1("uSeed", (frame % 997).toFloat()); f1("uTime", ((ts / 1_000_000L) % 1_000_000L) / 1000f)
         GLES20.glUniform2f(u("uWeave"), wx * l.weave * 0.0015f, wy * l.weave * 0.0015f)
