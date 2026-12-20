@@ -475,7 +475,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val physical = c.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)?.let { "${it.width} × ${it.height} mm" } ?: "Unavailable"
         val focal = c.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.joinToString(", ") { "${it} mm" } ?: "Unavailable"
         val apertures = c.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_APERTURES)?.joinToString(", ") ?: "Unavailable"
-        val rolling = c.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_ROLLING_SHUTTER_SKEW)?.let { "${it / 1_000_000.0} ms" } ?: "Unavailable"
+        val rolling = "Not exposed as a static camera characteristic; requires per-frame CaptureResult metadata"
         val hardware = c.get(android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL)?.let { when(it) {
             android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY -> "LEGACY"
             android.hardware.camera2.CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LIMITED -> "LIMITED"
