@@ -17,6 +17,7 @@ uniform vec2 uTexel;
 uniform vec2 uRes;
 uniform float uOutAspect;
 uniform float uAspect;
+uniform float uSourceAspect;
 uniform float uFlip;
 uniform float uRotation;
 uniform float uSeed;
@@ -48,18 +49,25 @@ vec3 samp(vec2 uv){ vec2 t=(uTexMat*vec4(clamp(uv,0.0,1.0),0.0,1.0)).xy; return 
 float luma(vec3 c){ return dot(c,vec3(0.2126,0.7152,0.0722)); }
 
 void main(){
-  // Film gate: letterbox/pillarbox mask; the sensor is shown 1:1 (no upscaling) inside the gate.
+  // Fit the selected film gate to the output surface without distorting either axis.
   vec2 gs = uAspect < uOutAspect ? vec2(uAspect/uOutAspect,1.0) : vec2(1.0,uOutAspect/uAspect);
   vec2 g = (vUv-0.5)/gs+0.5;
   if(g.x<0.0||g.x>1.0||g.y<0.0||g.y>1.0){ gl_FragColor=vec4(0.0,0.0,0.0,1.0); return; }
 
-  // Gate weave moves the picture inside the fixed gate; lens distortion (anamorphic/wide barrel).
-  vec2 c = vUv + uWeave - 0.5;
-  vec2 s = 0.5 + c*(1.0 + uDist*dot(c,c)*4.0);
-  if(uFlip>0.5) s = 1.0 - s;
-  if(uRotation > 45.0 && uRotation < 135.0) s = vec2(s.y, 1.0-s.x);
-  else if(uRotation >= 135.0 && uRotation < 225.0) s = 1.0-s;
-  else if(uRotation >= 225.0 && uRotation < 315.0) s = vec2(1.0-s.y, s.x);
+  // Crop in rotated-image coordinates. Quarter-turn rotations invert source aspect.
+  float sourceAspect = uSourceAspect;
+  vec2 c = g - 0.5 + uWeave;
+  vec2 fit = c;
+  if(sourceAspect > uAspect) fit.x *= uAspect / sourceAspect;
+  else fit.y *= sourceAspect / uAspect;
+  fit = 0.5 + fit * (1.0 + uDist*dot(c,c)*4.0);
+
+  // Map display-oriented coordinates back into the native camera buffer.
+  vec2 s = fit;
+  if(uRotation > 45.0 && uRotation < 135.0) s = vec2(fit.y, 1.0-fit.x);
+  else if(uRotation >= 135.0 && uRotation < 225.0) s = 1.0-fit;
+  else if(uRotation >= 225.0 && uRotation < 315.0) s = vec2(1.0-fit.y, fit.x);
+  if(uFlip>0.5) s = vec2(1.0-s.x,s.y);
   vec2 ca = c*uChroma*dot(c,c)*0.02;
   vec3 col;
   col.r = samp(s+ca).r; col.g = samp(s).g; col.b = samp(s-ca).b;
