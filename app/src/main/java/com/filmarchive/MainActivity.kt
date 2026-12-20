@@ -198,6 +198,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         chip("RES", captureRail) { pickRes() }
         chip("FPS", captureRail) { pickFps() }
         chip("CODEC", captureRail) { hevc = !hevc; refreshChips() }
+        chip("INFO", captureRail) { cameraInfoDialog() }
 
         chip("SHUTTER", manualRail) { pickShutter() }
         chip("ISO", manualRail) { pickIso() }
@@ -434,6 +435,55 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             override fun onStopTrackingTouch(s: SeekBar) {}
         })
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title).setView(sb).setPositiveButton("OK", null).show()
+    }
+
+
+    private fun cameraInfoDialog() {
+        val l = lenses.getOrNull(lensIdx) ?: run { toast("No camera capability data"); return }
+        val sizeText = cam.sizeOptions(l).joinToString("\\n") { "${it.width} × ${it.height}" }.ifBlank { "No supported 4K/1080p encoder stream found" }
+        val fpsText = cam.sizeOptions(l).flatMap { size ->
+            CameraController.FPS_KEYS.mapNotNull { key ->
+                cam.planFor(l, size, key)?.let { "${size.width}×${size.height}: $key fps (${if (it.native) "native sensor cadence" else "resampled from ${it.src.upper} fps"})" }
+            }
+        }.distinct().joinToString("\\n").ifBlank { "No tested frame-rate plan" }
+        val exposure = l.expRange?.let { "${it.lower / 1_000_000.0}–${it.upper / 1_000_000.0} ms" } ?: "Unavailable"
+        val isoText = l.isoRange?.let { "${it.lower}–${it.upper}" } ?: "Unavailable"
+        val focusText = if (l.minFocus > 0f) "Manual focus supported (minimum focus distance ${String.format(Locale.US, "%.2f", l.minFocus)} diopters)" else "Manual focus unavailable"
+        val info = """
+            PHONE CAMERA
+            ${l.label}  ·  Camera ID ${l.id}
+
+            AVAILABLE RECORDING SIZES
+            $sizeText
+
+            FRAME-RATE REALITY
+            $fpsText
+
+            MANUAL CONTROLS
+            Manual sensor: ${if (l.manualSensor) "Yes" else "No"}
+            ISO range: $isoText
+            Exposure range: $exposure
+            $focusText
+            White-balance modes: ${l.wbModes.size}
+            Optical stabilisation: ${if (l.ois) "Available" else "Not reported"}
+            Sensor timestamps: ${if (l.realtimeTimestamps) "Realtime" else "Not realtime"}
+
+            IMPORTANT
+            Film gate changes framing only; it does not turn the phone sensor into a real 35mm/65mm film camera. Film stocks and optical defects are GPU simulations. Physical phone lenses are selected only when Android exposes them as separate camera IDs.
+        """.trimIndent()
+        val view = TextView(this).apply {
+            text = info
+            setTextColor(Color.rgb(230, 226, 214))
+            textSize = 12f
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+        }
+        val scroll = ScrollView(this).apply { addView(view) }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Camera diagnostics")
+            .setView(scroll)
+            .setPositiveButton("Done", null)
+            .show()
     }
 
     private fun fxDialog() {
