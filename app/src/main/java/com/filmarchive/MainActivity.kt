@@ -22,6 +22,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var hud: TextView
     private lateinit var recBtn: RecButton
     private lateinit var root: FrameLayout
+    private var navigationOverlay: View? = null
+    private var onHome = true
     private val chips = LinkedHashMap<String, TextView>()
     private val ui = Handler(Looper.getMainLooper())
 
@@ -246,6 +248,149 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             if (s >= PowerManager.THERMAL_STATUS_CRITICAL && recorder != null) { toast("Device overheating – recording stopped"); stopRecording() }
         }
         tick()
+        showBootSequence()
+    }
+
+
+    // Branded navigation layer. The camera surface and capture pipeline remain alive beneath it.
+    private fun brandText(value: String, size: Float, color: Int = Color.rgb(235, 228, 210)): TextView =
+        TextView(this).apply {
+            text = value; textSize = size; setTextColor(color)
+            letterSpacing = if (size <= 12f) 0.12f else 0.02f
+            typeface = Typeface.create("sans-serif", if (size >= 25f) Typeface.BOLD else Typeface.NORMAL)
+        }
+
+    private fun showBootSequence() {
+        val splash = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(28)); setBackgroundColor(Color.rgb(8, 9, 10))
+        }
+        splash.addView(brandText("THE", 14f, Color.rgb(177, 158, 121)))
+        splash.addView(brandText("FILM ARCHIVE", 30f))
+        splash.addView(View(this).apply { setBackgroundColor(Color.rgb(153, 128, 83)) },
+            LinearLayout.LayoutParams(dp(74), dp(1)).apply { topMargin = dp(22); bottomMargin = dp(18) })
+        splash.addView(brandText("SAANAND KASHYAP EDITION", 10f, Color.rgb(177, 158, 121)))
+        splash.addView(brandText("Created by Saanand Kashyap", 12f, Color.LTGRAY).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(9), 0, 0)
+        })
+        root.addView(splash, FrameLayout.LayoutParams(-1, -1)); navigationOverlay = splash
+        ui.postDelayed({
+            if (navigationOverlay === splash) {
+                root.removeView(splash); navigationOverlay = null; showHome()
+            }
+        }, 1450)
+    }
+
+    private fun navButton(label: String, detail: String, action: () -> Unit): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(20, 21, 22)); cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.rgb(69, 63, 51))
+            }
+            isClickable = true; isFocusable = true; setOnClickListener { action() }
+        }
+        card.addView(brandText(label, 17f))
+        card.addView(brandText(detail, 11f, Color.rgb(165, 160, 148)).apply { setPadding(0, dp(5), 0, 0) })
+        return card
+    }
+
+    private fun showHome() {
+        onHome = true
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(28), dp(22), dp(22))
+            setBackgroundColor(Color.rgb(9, 10, 11))
+        }
+        page.addView(brandText("THE FILM ARCHIVE", 25f))
+        page.addView(brandText("SAANAND KASHYAP EDITION  /  DIGITAL MOTION PICTURE CAMERA", 9f, Color.rgb(174, 151, 111)).apply {
+            setPadding(0, dp(7), 0, dp(22))
+        })
+        val scroller = ScrollView(this)
+        val items = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        items.addView(navButton("01  CAMERA", "Live view · film gate · manual exposure") { hideNavigation(); onHome = false })
+        items.addView(navButton("02  FILM LIBRARY", "VistaVision · IMAX 65mm · Super 35 · 16mm") { showFilmLibrary() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        items.addView(navButton("03  FILM LAB", "Film stocks · grain · colour · crop gate") { showFilmLab() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        items.addView(navButton("04  CAMERA DIAGNOSTICS", "Sensor · optics · frame rates · manual controls") { cameraInfoDialog() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        items.addView(navButton("05  SETTINGS", "Orientation · codec · capture preferences") { showSettings() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        scroller.addView(items); page.addView(scroller, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(brandText("A CAMERA IS A TOOL. THE FRAME IS A CHOICE.", 9f, Color.rgb(133, 126, 111)).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0)
+        })
+        installNavigation(page)
+    }
+
+    private fun installNavigation(view: View) {
+        hideNavigation(); navigationOverlay = view
+        root.addView(view, FrameLayout.LayoutParams(-1, -1))
+    }
+
+    private fun hideNavigation() {
+        navigationOverlay?.let { root.removeView(it) }; navigationOverlay = null
+    }
+
+    private fun showSection(title: String, subtitle: String, content: View) {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(26), dp(22), dp(22))
+            setBackgroundColor(Color.rgb(9, 10, 11))
+        }
+        page.addView(brandText("THE FILM ARCHIVE", 10f, Color.rgb(177, 158, 121)))
+        page.addView(brandText(title, 26f).apply { setPadding(0, dp(8), 0, dp(5)) })
+        page.addView(brandText(subtitle, 11f, Color.LTGRAY).apply { setPadding(0, 0, 0, dp(18)) })
+        page.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(TextView(this).apply {
+            text = "‹   BACK TO HOME"; textSize = 12f; setTextColor(Color.rgb(211, 190, 151))
+            setPadding(0, dp(18), 0, dp(8)); setOnClickListener { showHome() }
+        })
+        installNavigation(page)
+    }
+
+    private fun showFilmLibrary() {
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        Formats.all.forEachIndexed { index, format ->
+            list.addView(navButton(format.name.uppercase(Locale.US), "${format.aspect}:1  ·  ${format.gauge}\n${format.blurb}") {
+                fmtIdx = index; applyLook(); hideNavigation(); onHome = false
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+        val scroll = ScrollView(this); scroll.addView(list)
+        showSection("FILM LIBRARY", "Choose a capture gate; the physical sensor is unchanged.", scroll)
+    }
+
+    private fun showFilmLab() {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(navButton("FILM STOCK", "Select colour science and emulsion character") {
+            pick("Film stock", Stocks.all.map { "${it.name}\n${it.blurb}" }, stockIdx) { stockIdx = it; applyLook() }
+        })
+        content.addView(navButton("FILM EFFECTS", "Grain · halation · flicker · weave · vignette · dust") { fxDialog() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        content.addView(navButton("FRAME / CROP GATE", "Select aspect ratio without geometric stretching") {
+            pick("Film gate", Formats.all.map { "${it.name} · ${it.aspect}:1\n${it.gauge}" }, fmtIdx) { fmtIdx = it; applyLook() }
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        content.addView(brandText("Current capture renders the selected gate into the recorded frame. Separate original-sensor masters and non-destructive post-capture crop exports are not yet implemented.", 11f, Color.LTGRAY).apply {
+            setPadding(0, dp(18), 0, 0)
+        })
+        showSection("FILM LAB", "Shape the look without changing the sensor.", content)
+    }
+
+    private fun showSettings() {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(navButton("TOGGLE ORIENTATION", "Switch portrait / landscape") { toggleCaptureOrientation() })
+        content.addView(navButton("VIDEO CODEC", "Current: ${if (hevc) "HEVC" else "AVC"} · tap to switch") {
+            hevc = !hevc; showSettings()
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        content.addView(navButton("CAMERA DETAILS", "View available hardware and sensor metadata") { cameraInfoDialog() },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        showSection("SETTINGS", "Capture preferences", content)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (navigationOverlay != null) {
+            if (onHome) super.onBackPressed() else showHome()
+        } else showHome()
     }
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) {
